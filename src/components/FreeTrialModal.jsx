@@ -43,14 +43,15 @@ export default function FreeTrialModal({ onClose, onAddLead, onLaunchSandbox }) 
     try {
       if (onAddLead) {
         const res = await onAddLead(payload);
-        if (res && res.success === false) {
-          setErrorFeedback(res);
-        } else {
+        console.info('[FreeTrialModal] Lead submission result:', res);
+        if (res && res.success === true) {
           setIsSuccess(true);
           confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
+        } else {
+          setErrorFeedback(res || { error: 'Email delivery failed. Please try again or use WhatsApp/Email below.' });
         }
       } else {
-        setIsSuccess(true);
+        setErrorFeedback({ error: 'Lead submission handler is not configured.' });
       }
     } catch (err) {
       console.error('Free trial submission error:', err);
@@ -103,10 +104,10 @@ export default function FreeTrialModal({ onClose, onAddLead, onLaunchSandbox }) 
               <div className="mb-4 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs space-y-2">
                 <div className="flex items-center gap-2 font-bold text-rose-400">
                   <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>Network Relay Notice: Email server temporarily unreachable</span>
+                  <span>Email Delivery Failed: Unable to reach {TARGET_EMAIL}</span>
                 </div>
                 <p className="text-[11px] text-slate-300">
-                  Your trial account details were saved locally. You can activate directly via WhatsApp or Email below:
+                  {errorFeedback.error || 'Email server temporarily unreachable.'} You can activate directly via WhatsApp or Email below:
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <a
@@ -146,6 +147,7 @@ export default function FreeTrialModal({ onClose, onAddLead, onLaunchSandbox }) 
                   </label>
                   <input
                     type="text"
+                    name="name"
                     required
                     placeholder="e.g. Amit Kumar"
                     value={formData.name}
@@ -158,6 +160,7 @@ export default function FreeTrialModal({ onClose, onAddLead, onLaunchSandbox }) 
                   <label className="text-xs font-bold text-slate-300">WhatsApp Mobile Number <span className="text-red-400">*</span></label>
                   <input
                     type="tel"
+                    name="phone"
                     required
                     placeholder="e.g. 9820198201"
                     value={formData.phone}
@@ -175,6 +178,7 @@ export default function FreeTrialModal({ onClose, onAddLead, onLaunchSandbox }) 
                   </label>
                   <input
                     type="text"
+                    name="storeName"
                     required
                     placeholder="e.g. Om Sai Supermarket"
                     value={formData.storeName}
@@ -189,6 +193,7 @@ export default function FreeTrialModal({ onClose, onAddLead, onLaunchSandbox }) 
                   </label>
                   <input
                     type="text"
+                    name="city"
                     required
                     placeholder="e.g. Patna, Bihar"
                     value={formData.city}
@@ -203,6 +208,7 @@ export default function FreeTrialModal({ onClose, onAddLead, onLaunchSandbox }) 
                 <label className="text-xs font-bold text-slate-300">Business Email Address <span className="text-red-400">*</span></label>
                 <input
                   type="email"
+                  name="email"
                   required
                   placeholder="e.g. owner@business.com"
                   value={formData.email}

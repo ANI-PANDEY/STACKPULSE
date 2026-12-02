@@ -187,12 +187,14 @@ export async function sendLeadNotification(lead) {
     'Received At': `${now} (IST)`
   };
 
+  const attemptErrors = [];
+
   // ==========================================================
   // CHANNEL 1: Internal API Route (/api/send-lead)
   // ==========================================================
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    const timeoutId = setTimeout(() => controller.abort(), 14000);
 
     const apiRes = await fetch('/api/send-lead', {
       method: 'POST',
@@ -206,13 +208,20 @@ export async function sendLeadNotification(lead) {
 
     clearTimeout(timeoutId);
 
-    if (apiRes.ok) {
-      const data = await apiRes.json();
-      console.log('[LeadNotification] Dispatched via /api/send-lead:', data);
-      return { success: true, channel: data.channel || 'Internal API', data };
+    const contentType = apiRes.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const data = await apiRes.json().catch(() => ({}));
+      console.info('[LeadNotification] /api/send-lead response:', apiRes.status, data);
+      if (apiRes.ok && data?.success === true) {
+        return { success: true, channel: data.channel || 'Internal API', data };
+      }
+      attemptErrors.push(`Internal API (${apiRes.status}): ${data?.error || 'Delivery failed'}`);
+    } else {
+      console.warn('[LeadNotification] /api/send-lead returned non-JSON (likely Vite dev server SPA fallback):', apiRes.status, contentType);
     }
   } catch (apiErr) {
-    console.warn('[LeadNotification] /api/send-lead failed or skipped:', apiErr.message);
+    console.warn('[LeadNotification] /api/send-lead failed or timed out:', apiErr.message);
+    attemptErrors.push(`Internal API: ${apiErr.message}`);
   }
 
   // ==========================================================
@@ -220,7 +229,7 @@ export async function sendLeadNotification(lead) {
   // ==========================================================
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    const timeoutId = setTimeout(() => controller.abort(), 6000);
 
     const fsRes = await fetch(`https://formsubmit.co/ajax/${TARGET_EMAIL}`, {
       method: 'POST',
@@ -234,37 +243,54 @@ export async function sendLeadNotification(lead) {
 
     clearTimeout(timeoutId);
 
-    if (fsRes.ok) {
-      const fsData = await fsRes.json();
-      console.log('[LeadNotification] Dispatched via FormSubmit:', fsData);
+    const fsData = await fsRes.json().catch(() => ({}));
+    console.info('[LeadNotification] FormSubmit response:', fsRes.status, fsData);
+
+    const isFsSuccess = fsRes.ok && (fsData?.success === true || fsData?.success === 'true');
+    if (isFsSuccess) {
       return { success: true, channel: 'FormSubmit', data: fsData };
     }
+
+    const fsMsg = fsData?.message || `HTTP ${fsRes.status}`;
+    console.warn('[LeadNotification] FormSubmit rejected delivery:', fsMsg);
+    attemptErrors.push(`FormSubmit: ${fsMsg}`);
   } catch (fsErr) {
-    console.warn('[LeadNotification] FormSubmit relay notice (521 or network):', fsErr.message);
+    console.warn('[LeadNotification] FormSubmit network/CORS error:', fsErr.message);
+    attemptErrors.push(`FormSubmit: ${fsErr.message}`);
   }
 
   // ==========================================================
   // CHANNEL 3: ShipMyForm Instant Relay (https://shipmyform.com/to/...)
+  // Note: ShipMyForm can take 10-20s to process & send SMTP mail
   // ==========================================================
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+
     const smfRes = await fetch(`https://shipmyform.com/to/${TARGET_EMAIL}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json'
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: controller.signal
     });
 
-    if (smfRes.ok) {
-      const smfData = await smfRes.json();
-      if (smfData.ok || smfData.success) {
-        console.log('[LeadNotification] Dispatched via ShipMyForm:', smfData);
-        return { success: true, channel: 'ShipMyForm', data: smfData };
-      }
+    clearTimeout(timeoutId);
+
+    const smfData = await smfRes.json().catch(() => ({}));
+    console.info('[LeadNotification] ShipMyForm response:', smfRes.status, smfData);
+
+    const isSmfSuccess = smfRes.ok && (smfData?.ok === true || smfData?.success === true || smfData?.success === 'true');
+    if (isSmfSuccess) {
+      return { success: true, channel: 'ShipMyForm', data: smfData };
     }
+
+    attemptErrors.push(`ShipMyForm (${smfRes.status}): ${smfData?.message || smfData?.error || 'Rejected'}`);
   } catch (smfErr) {
-    console.warn('[LeadNotification] ShipMyForm relay notice:', smfErr.message);
+    console.warn('[LeadNotification] ShipMyForm network/CORS error:', smfErr.message);
+    attemptErrors.push(`ShipMyForm: ${smfErr.message}`);
   }
 
   // ==========================================================
@@ -273,6 +299,9 @@ export async function sendLeadNotification(lead) {
   const web3Key = getStoredWeb3FormsKey();
   if (web3Key) {
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+
       const w3Payload = {
         access_key: web3Key,
         subject: payload._subject,
@@ -290,16 +319,24 @@ export async function sendLeadNotification(lead) {
           'Content-Type': 'application/json',
           'Accept': 'application/json'
         },
-        body: JSON.stringify(w3Payload)
+        body: JSON.stringify(w3Payload),
+        signal: controller.signal
       });
 
-      if (w3Res.ok) {
-        const w3Data = await w3Res.json();
-        console.log('[LeadNotification] Dispatched via Web3Forms:', w3Data);
+      clearTimeout(timeoutId);
+
+      const w3Data = await w3Res.json().catch(() => ({}));
+      console.info('[LeadNotification] Web3Forms response:', w3Res.status, w3Data);
+
+      const isW3Success = w3Res.ok && (w3Data?.success === true || w3Data?.success === 'true');
+      if (isW3Success) {
         return { success: true, channel: 'Web3Forms', data: w3Data };
       }
+
+      attemptErrors.push(`Web3Forms (${w3Res.status}): ${w3Data?.message || 'Rejected'}`);
     } catch (w3Err) {
-      console.warn('[LeadNotification] Web3Forms notice:', w3Err.message);
+      console.warn('[LeadNotification] Web3Forms error:', w3Err.message);
+      attemptErrors.push(`Web3Forms: ${w3Err.message}`);
     }
   }
 
@@ -309,6 +346,9 @@ export async function sendLeadNotification(lead) {
   const webhookUrl = getStoredWebhookUrl();
   if (webhookUrl) {
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+
       const hookRes = await fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -317,20 +357,30 @@ export async function sendLeadNotification(lead) {
           lead,
           summary: formatLeadSummaryText(lead),
           timestamp: now
-        })
+        }),
+        signal: controller.signal
       });
+
+      clearTimeout(timeoutId);
+      console.info('[LeadNotification] Webhook response:', hookRes.status);
+
       if (hookRes.ok) {
         return { success: true, channel: 'Webhook' };
       }
+      attemptErrors.push(`Webhook (${hookRes.status}): HTTP error`);
     } catch (hookErr) {
-      console.warn('[LeadNotification] Webhook notice:', hookErr.message);
+      console.warn('[LeadNotification] Webhook error:', hookErr.message);
+      attemptErrors.push(`Webhook: ${hookErr.message}`);
     }
   }
+
+  console.error('[LeadNotification] All email delivery channels failed:', attemptErrors);
 
   // Fallback metadata so UI can present immediate alternatives
   return {
     success: false,
-    error: 'Notification servers temporarily busy or offline',
+    error: attemptErrors.join(' | ') || 'Notification servers temporarily busy or offline',
+    details: attemptErrors,
     fallback: {
       ownerWhatsAppLink: buildOwnerWhatsAppLink(lead),
       customerWhatsAppLink: buildCustomerWhatsAppLink(lead),

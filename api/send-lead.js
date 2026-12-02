@@ -49,6 +49,8 @@ export default async function handler(req, res) {
       return c.signal;
     };
 
+    const attempts = [];
+
     // Attempt Provider 1: FormSubmit AJAX
     try {
       const fsRes = await fetch(`https://formsubmit.co/ajax/${TARGET_EMAIL}`, {
@@ -58,18 +60,24 @@ export default async function handler(req, res) {
           'Accept': 'application/json'
         },
         body: JSON.stringify(payload),
-        signal: getTimeoutSignal(3500)
+        signal: getTimeoutSignal(4500)
       });
-      if (fsRes.ok) {
-        const data = await fsRes.json();
+      const data = await fsRes.json().catch(() => ({}));
+      const isFsSuccess = fsRes.ok && (data?.success === true || data?.success === 'true');
+      if (isFsSuccess) {
+        console.log('[Serverless API] FormSubmit delivered:', data);
         res.status(200).json({ success: true, channel: 'FormSubmit', data });
         return;
       }
+      const fsReason = data?.message || `HTTP ${fsRes.status}`;
+      console.warn('[Serverless API] FormSubmit did not deliver:', fsRes.status, data);
+      attempts.push({ provider: 'FormSubmit', status: fsRes.status, message: fsReason });
     } catch (fsErr) {
       console.warn('[Serverless API] FormSubmit error:', fsErr.message);
+      attempts.push({ provider: 'FormSubmit', error: fsErr.message });
     }
 
-    // Attempt Provider 2: ShipMyForm Instant Relay
+    // Attempt Provider 2: ShipMyForm Instant Relay (can take 10-20s)
     try {
       const smfRes = await fetch(`https://shipmyform.com/to/${TARGET_EMAIL}`, {
         method: 'POST',
@@ -80,15 +88,20 @@ export default async function handler(req, res) {
           'Referer': payload['Source Website URL'] || 'https://stackpulse-phi.vercel.app/'
         },
         body: JSON.stringify(payload),
-        signal: getTimeoutSignal(4000)
+        signal: getTimeoutSignal(8500)
       });
-      if (smfRes.ok) {
-        const data = await smfRes.json();
+      const data = await smfRes.json().catch(() => ({}));
+      const isSmfSuccess = smfRes.ok && (data?.ok === true || data?.success === true || data?.success === 'true');
+      if (isSmfSuccess) {
+        console.log('[Serverless API] ShipMyForm delivered:', data);
         res.status(200).json({ success: true, channel: 'ShipMyForm', data });
         return;
       }
+      console.warn('[Serverless API] ShipMyForm did not deliver:', smfRes.status, data);
+      attempts.push({ provider: 'ShipMyForm', status: smfRes.status, message: data?.message || data?.error || `HTTP ${smfRes.status}` });
     } catch (smfErr) {
       console.warn('[Serverless API] ShipMyForm error:', smfErr.message);
+      attempts.push({ provider: 'ShipMyForm', error: smfErr.message });
     }
 
     // Attempt Provider 3: Web3Forms (if access key present)
@@ -104,22 +117,29 @@ export default async function handler(req, res) {
           body: JSON.stringify({
             access_key: web3Key,
             ...payload
-          })
+          }),
+          signal: getTimeoutSignal(5000)
         });
-        if (w3Res.ok) {
-          const data = await w3Res.json();
+        const data = await w3Res.json().catch(() => ({}));
+        const isW3Success = w3Res.ok && (data?.success === true || data?.success === 'true');
+        if (isW3Success) {
+          console.log('[Serverless API] Web3Forms delivered:', data);
           res.status(200).json({ success: true, channel: 'Web3Forms', data });
           return;
         }
+        console.warn('[Serverless API] Web3Forms did not deliver:', w3Res.status, data);
+        attempts.push({ provider: 'Web3Forms', status: w3Res.status, message: data?.message || `HTTP ${w3Res.status}` });
       } catch (w3Err) {
         console.warn('[Serverless API] Web3Forms error:', w3Err.message);
+        attempts.push({ provider: 'Web3Forms', error: w3Err.message });
       }
     }
 
-    // If external providers are temporarily unreachable
+    // If external providers are temporarily unreachable or need activation
     res.status(503).json({
       success: false,
-      error: 'Upstream mail delivery relays are temporarily offline',
+      error: attempts.map((a) => `${a.provider}: ${a.message || a.error}`).join(' | ') || 'Upstream mail delivery relays are temporarily offline',
+      attempts,
       recipient: TARGET_EMAIL
     });
   } catch (err) {

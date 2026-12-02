@@ -76,25 +76,33 @@ const server = http.createServer((req, res) => {
             return c.signal;
           };
 
+          const attempts = [];
+
           // Attempt FormSubmit
           try {
             const fsRes = await fetch(`https://formsubmit.co/ajax/${TARGET_EMAIL}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
               body: JSON.stringify(payload),
-              signal: getTimeoutSignal(3500)
+              signal: getTimeoutSignal(4500)
             });
-            if (fsRes.ok) {
-              const data = await fsRes.json();
+            const data = await fsRes.json().catch(() => ({}));
+            const isFsSuccess = fsRes.ok && (data?.success === true || data?.success === 'true');
+            if (isFsSuccess) {
+              console.log('[Server] FormSubmit delivered:', data);
               res.writeHead(200, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ success: true, channel: 'FormSubmit', data }));
               return;
             }
+            const fsReason = data?.message || `HTTP ${fsRes.status}`;
+            console.warn('[Server] FormSubmit did not deliver:', fsRes.status, data);
+            attempts.push({ provider: 'FormSubmit', status: fsRes.status, message: fsReason });
           } catch (e) {
             console.warn('[Server] FormSubmit error:', e.message);
+            attempts.push({ provider: 'FormSubmit', error: e.message });
           }
 
-          // Attempt ShipMyForm fallback
+          // Attempt ShipMyForm fallback (can take 10-20s)
           try {
             const smfRes = await fetch(`https://shipmyform.com/to/${TARGET_EMAIL}`, {
               method: 'POST',
@@ -105,20 +113,29 @@ const server = http.createServer((req, res) => {
                 'Referer': payload['Source Website URL'] || 'https://stackpulse-phi.vercel.app/'
               },
               body: JSON.stringify(payload),
-              signal: getTimeoutSignal(4000)
+              signal: getTimeoutSignal(22000)
             });
-            if (smfRes.ok) {
-              const data = await smfRes.json();
+            const data = await smfRes.json().catch(() => ({}));
+            const isSmfSuccess = smfRes.ok && (data?.ok === true || data?.success === true || data?.success === 'true');
+            if (isSmfSuccess) {
+              console.log('[Server] ShipMyForm delivered:', data);
               res.writeHead(200, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ success: true, channel: 'ShipMyForm', data }));
               return;
             }
+            console.warn('[Server] ShipMyForm did not deliver:', smfRes.status, data);
+            attempts.push({ provider: 'ShipMyForm', status: smfRes.status, message: data?.message || data?.error || `HTTP ${smfRes.status}` });
           } catch (e) {
             console.warn('[Server] ShipMyForm error:', e.message);
+            attempts.push({ provider: 'ShipMyForm', error: e.message });
           }
 
           res.writeHead(503, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ success: false, error: 'Upstream mail relays temporarily offline' }));
+          res.end(JSON.stringify({
+            success: false,
+            error: attempts.map((a) => `${a.provider}: ${a.message || a.error}`).join(' | ') || 'Upstream mail relays temporarily offline',
+            attempts
+          }));
         } catch (parseErr) {
           console.warn('[Server] Payload parse error:', parseErr.message);
           res.writeHead(400, { 'Content-Type': 'application/json' });

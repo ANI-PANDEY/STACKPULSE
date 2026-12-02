@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, CheckCircle2, CreditCard, QrCode, Building } from 'lucide-react';
+import { X, CheckCircle2, CreditCard, QrCode, Building, AlertCircle } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 export default function PaymentModal({ plan, onClose, onAddLead }) {
@@ -11,6 +11,7 @@ export default function PaymentModal({ plan, onClose, onAddLead }) {
   const [gstin, setGstin] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [errorFeedback, setErrorFeedback] = useState(null);
 
   if (!plan) return null;
 
@@ -19,10 +20,11 @@ export default function PaymentModal({ plan, onClose, onAddLead }) {
   const handleSimulatePayment = async (e) => {
     e.preventDefault();
     setIsProcessing(true);
+    setErrorFeedback(null);
 
     try {
       if (onAddLead) {
-        await onAddLead({
+        const res = await onAddLead({
           type: 'PAID_SUBSCRIPTION',
           name: name.trim() || (phone ? `Subscriber (+91 ${phone})` : 'New Subscriber'),
           businessName: storeName.trim() || (gstin ? `GST: ${gstin}` : 'Subscribed Store'),
@@ -32,15 +34,25 @@ export default function PaymentModal({ plan, onClose, onAddLead }) {
           price: Math.round(priceAmount * 1.18),
           notes: gstin ? `GSTIN: ${gstin}` : 'Direct Subscription'
         });
+        console.info('[PaymentModal] Subscription lead result:', res);
+        if (res && res.success === true) {
+          setIsSuccess(true);
+          confetti({
+            particleCount: 120,
+            spread: 70,
+            origin: { y: 0.6 }
+          });
+        } else {
+          setErrorFeedback(res || { error: 'Notification delivery failed. Please try again.' });
+        }
+      } else {
+        setErrorFeedback({ error: 'Lead submission handler is not configured.' });
       }
+    } catch (err) {
+      console.error('Payment submission error:', err);
+      setErrorFeedback({ error: err.message || 'Submission failed' });
     } finally {
       setIsProcessing(false);
-      setIsSuccess(true);
-      confetti({
-        particleCount: 120,
-        spread: 70,
-        origin: { y: 0.6 }
-      });
     }
   };
 
@@ -93,6 +105,15 @@ export default function PaymentModal({ plan, onClose, onAddLead }) {
             </div>
 
             {/* Payment Method Selector */}
+            {errorFeedback && (
+              <div className="mb-4 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs space-y-1.5">
+                <div className="flex items-center gap-2 font-bold text-rose-400">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>Notification Delivery Failed</span>
+                </div>
+                <p className="text-[11px] text-slate-300">{errorFeedback.error}</p>
+              </div>
+            )}
             <form onSubmit={handleSimulatePayment} className="space-y-4">
               <div>
                 <label className="text-xs font-bold text-slate-300 mb-2 block">Choose Payment Method</label>
@@ -124,6 +145,7 @@ export default function PaymentModal({ plan, onClose, onAddLead }) {
                   <label className="text-xs font-bold text-slate-300">Your Full Name</label>
                   <input
                     type="text"
+                    name="name"
                     placeholder="e.g. Rajesh Sharma"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -134,6 +156,7 @@ export default function PaymentModal({ plan, onClose, onAddLead }) {
                   <label className="text-xs font-bold text-slate-300">Store / Company Name</label>
                   <input
                     type="text"
+                    name="storeName"
                     placeholder="e.g. Sharma FMCG Wholesalers"
                     value={storeName}
                     onChange={(e) => setStoreName(e.target.value)}
@@ -147,6 +170,7 @@ export default function PaymentModal({ plan, onClose, onAddLead }) {
                   <label className="text-xs font-bold text-slate-300">City & State</label>
                   <input
                     type="text"
+                    name="city"
                     placeholder="e.g. Patna, Bihar"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
@@ -157,6 +181,7 @@ export default function PaymentModal({ plan, onClose, onAddLead }) {
                   <label className="text-xs font-bold text-slate-300">WhatsApp Phone <span className="text-red-400">*</span></label>
                   <input
                     type="tel"
+                    name="phone"
                     required
                     placeholder="e.g. 9820198201"
                     value={phone}
@@ -170,6 +195,7 @@ export default function PaymentModal({ plan, onClose, onAddLead }) {
                 <label className="text-xs font-bold text-slate-300">GSTIN for Tax Invoice Input (Optional)</label>
                 <input
                   type="text"
+                  name="gstin"
                   placeholder="e.g. 27AABCU9603R1ZM"
                   value={gstin}
                   onChange={(e) => setGstin(e.target.value)}

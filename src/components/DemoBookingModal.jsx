@@ -50,14 +50,15 @@ export default function DemoBookingModal({ onClose, onAddLead }) {
     try {
       if (onAddLead) {
         const res = await onAddLead(payload);
-        if (res && res.success === false) {
-          setErrorFeedback(res);
-        } else {
+        console.info('[DemoBookingModal] Lead submission result:', res);
+        if (res && res.success === true) {
           setIsSuccess(true);
           confetti({ particleCount: 110, spread: 65, origin: { y: 0.6 } });
+        } else {
+          setErrorFeedback(res || { error: 'Email delivery failed. Please try again or use WhatsApp/Email below.' });
         }
       } else {
-        setIsSuccess(true);
+        setErrorFeedback({ error: 'Lead submission handler is not configured.' });
       }
     } catch (err) {
       console.error('Demo booking error:', err);
@@ -110,10 +111,10 @@ export default function DemoBookingModal({ onClose, onAddLead }) {
               <div className="mb-4 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs space-y-2">
                 <div className="flex items-center gap-2 font-bold text-rose-400">
                   <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>Network Relay Notice: Email server temporarily unreachable</span>
+                  <span>Email Delivery Failed: Unable to reach {TARGET_EMAIL}</span>
                 </div>
                 <p className="text-[11px] text-slate-300">
-                  Your lead was saved locally. You can confirm your booking instantly via WhatsApp or Email below:
+                  {errorFeedback.error || 'Email server temporarily unreachable.'} You can confirm your booking instantly via WhatsApp or Email below:
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <a
@@ -151,6 +152,7 @@ export default function DemoBookingModal({ onClose, onAddLead }) {
                   <label className="text-xs font-bold text-slate-300">Your Full Name <span className="text-red-400">*</span></label>
                   <input
                     type="text"
+                    name="name"
                     required
                     placeholder="e.g. Rajesh Sharma"
                     value={formData.name}
@@ -163,6 +165,7 @@ export default function DemoBookingModal({ onClose, onAddLead }) {
                   <label className="text-xs font-bold text-slate-300">WhatsApp Number <span className="text-red-400">*</span></label>
                   <input
                     type="tel"
+                    name="phone"
                     required
                     placeholder="e.g. 9820198201"
                     value={formData.phone}
@@ -180,6 +183,7 @@ export default function DemoBookingModal({ onClose, onAddLead }) {
                   </label>
                   <input
                     type="text"
+                    name="businessName"
                     required
                     placeholder="e.g. Sharma Wholesalers"
                     value={formData.businessName}
@@ -194,6 +198,7 @@ export default function DemoBookingModal({ onClose, onAddLead }) {
                   </label>
                   <input
                     type="text"
+                    name="city"
                     required
                     placeholder="e.g. Patna, Bihar"
                     value={formData.city}
@@ -208,6 +213,7 @@ export default function DemoBookingModal({ onClose, onAddLead }) {
                 <label className="text-xs font-bold text-slate-300">Email Address (Optional for Demo Link)</label>
                 <input
                   type="email"
+                  name="email"
                   placeholder="e.g. rajesh@sharmatraders.in"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}

@@ -39,9 +39,8 @@ export default function ContactSection({ theme, onAddLead }) {
     try {
       if (onAddLead) {
         const res = await onAddLead(payload);
-        if (res && res.success === false) {
-          setErrorFeedback(res);
-        } else {
+        console.info('[ContactSection] Lead submission result:', res);
+        if (res && res.success === true) {
           setSubmitted(true);
           setFormData({
             firstName: '',
@@ -52,9 +51,11 @@ export default function ContactSection({ theme, onAddLead }) {
             city: '',
             message: ''
           });
+        } else {
+          setErrorFeedback(res || { error: 'Email delivery failed. Please try again or use WhatsApp/Email below.' });
         }
       } else {
-        setSubmitted(true);
+        setErrorFeedback({ error: 'Lead submission handler is not configured.' });
       }
     } catch (err) {
       console.error('Contact inquiry error:', err);
@@ -178,10 +179,10 @@ export default function ContactSection({ theme, onAddLead }) {
                   <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs space-y-2">
                     <div className="flex items-center gap-2 font-bold text-rose-400">
                       <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>Notification Relay Notice: Direct email server temporarily unreachable</span>
+                      <span>Email Delivery Failed: Unable to reach {TARGET_EMAIL}</span>
                     </div>
                     <p className="text-[11px] text-slate-300">
-                      Your message has been saved in our desk. You can reach out directly via WhatsApp or Email below:
+                      {errorFeedback.error || 'Direct email server is temporarily unreachable.'} You can reach out directly via WhatsApp or Email below:
                     </p>
                     <div className="flex flex-wrap gap-2 pt-1">
                       <a
@@ -220,6 +221,7 @@ export default function ContactSection({ theme, onAddLead }) {
                     </label>
                     <input
                       type="text"
+                      name="firstName"
                       required
                       value={formData.firstName}
                       onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
@@ -235,6 +237,7 @@ export default function ContactSection({ theme, onAddLead }) {
                     </label>
                     <input
                       type="text"
+                      name="lastName"
                       value={formData.lastName}
                       onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
                       placeholder="e.g. Sharma"
@@ -251,6 +254,7 @@ export default function ContactSection({ theme, onAddLead }) {
                     </label>
                     <input
                       type="email"
+                      name="email"
                       required
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
@@ -266,6 +270,7 @@ export default function ContactSection({ theme, onAddLead }) {
                     </label>
                     <input
                       type="tel"
+                      name="phone"
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                       placeholder="+91 98765 43210"
@@ -282,6 +287,7 @@ export default function ContactSection({ theme, onAddLead }) {
                     </label>
                     <input
                       type="text"
+                      name="businessName"
                       value={formData.businessName}
                       onChange={(e) => setFormData({ ...formData, businessName: e.target.value })}
                       placeholder="e.g. Sharma FMCG Wholesalers"
@@ -296,6 +302,7 @@ export default function ContactSection({ theme, onAddLead }) {
                     </label>
                     <input
                       type="text"
+                      name="city"
                       value={formData.city}
                       onChange={(e) => setFormData({ ...formData, city: e.target.value })}
                       placeholder="e.g. Patna, Bihar"
@@ -310,6 +317,7 @@ export default function ContactSection({ theme, onAddLead }) {
                     Write a message <span className="text-red-500">*</span>
                   </label>
                   <textarea
+                    name="message"
                     rows={4}
                     required
                     value={formData.message}
